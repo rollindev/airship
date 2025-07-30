@@ -59,7 +59,8 @@ export async function send(params: SendParams) {
   const lookupTableAccountMainnet = (
     await connection.getAddressLookupTable(lookupTableAddressMainnet)
   ).value!;
-  const lookupTableAccount = lookupTableAccountMainnet || lookupTableAccountDevnet;
+  // const lookupTableAccount = lookupTableAccountMainnet || lookupTableAccountDevnet;
+  const lookupTableAccount = lookupTableAccountDevnet;
 
   // Get the mint address from the first transaction in the queue
   const firstTransaction = await db
