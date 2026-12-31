@@ -16,6 +16,11 @@ export default defineConfig({
       });
     },
   },],
+  // The polyfill plugin prepends a 75 KB shim banner to every app module in dev,
+  // which breaks the module parse. The optimized deps keep their own banner.
+  esbuild: {
+    banner: "",
+  },
   worker: {
     plugins: () => [comlink()],
     format: "es",
