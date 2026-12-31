@@ -39,6 +39,8 @@ interface SendParams {
 export async function send(params: SendParams) {
   const { keypair, url, db } = params;
 
+  console.log("[services::send]")
+
   if (!db) {
     throw new Error("Database is not loaded");
   }
@@ -59,7 +61,8 @@ export async function send(params: SendParams) {
   const lookupTableAccountMainnet = (
     await connection.getAddressLookupTable(lookupTableAddressMainnet)
   ).value!;
-  const lookupTableAccount = lookupTableAccountMainnet || lookupTableAccountDevnet;
+  // const lookupTableAccount = lookupTableAccountMainnet || lookupTableAccountDevnet;
+  const lookupTableAccount = lookupTableAccountDevnet;
 
   // Get the mint address from the first transaction in the queue
   const firstTransaction = await db
@@ -129,6 +132,8 @@ async function processBatch(
   mintAddress: web3.PublicKey,
   tokenProgramId: web3.PublicKey
 ): Promise<boolean> {
+
+  console.log("[sevices::send::processBatch]");
   // Fetch total amount of addresses to send
   const totalFinalizedQueue = await db
     .select({ count: count() })
@@ -140,11 +145,13 @@ async function processBatch(
       )
     );
   const totalTransactionsFinalized = totalFinalizedQueue[0].count;
+  console.log("[sevices::send::totalTransactionsFinalized]: ", totalTransactionsFinalized );
 
   if (totalTransactionsFinalized === totalTransactionsToSend) {
     return false;
   }
 
+  console.log("[sevices::send::processBatch]: Fetch the airdrop queue" );
   // Fetch the airdrop queue
   const transactionQueue = await db
     .select({
@@ -162,13 +169,16 @@ async function processBatch(
     )
     .limit(100);
 
-  // No transaction to send. Wait for a second and try again
+    // No transaction to send. Wait for a second and try again
   if (transactionQueue.length === 0) {
     logger.info(
       "All transactions sent. Checking for possible retries in 5 seconds..."
     );
+    console.log("[sevices::send::processBatch]: No transaction to send. Wait for a second and try again" );
     await sleep(5000);
     return true;
+  } else {
+    console.log("[sevices::send::processBatch]: transactionQueue.length=", transactionQueue.length );
   }
 
   const activeStateTrees = await connection.getCachedActiveStateTreeInfo();
@@ -181,6 +191,7 @@ async function processBatch(
 
       const { tree } = pickRandomTreeAndQueue(activeStateTrees);
 
+      console.log("[sevices::send::processBatch: before createInstructions: transaction.amount", transaction.amount );
       const instructions = await createInstructions(
         keypair,
         mintAddress,
@@ -190,6 +201,8 @@ async function processBatch(
         tokenProgramId,
         tree
       );
+
+      console.log("[sevices::send::processBatch: after createInstructions: instructions", instructions );
 
       const { blockhash, lastValidBlockHeight } =
         await connection.getLatestBlockhash();
@@ -201,14 +214,17 @@ async function processBatch(
         [lookupTableAccount]
       );
 
+      console.log("[sevices::send::processBatch]: Get the priority fee estimate" );
       // Get the priority fee estimate
       const priorityFeeEstimate = await getPriorityFeeEstimate(connection.rpcEndpoint, "Low", tx);
 
+      console.log("[sevices::send::processBatch]: Set the compute unit limit and add it to the transaction" );
       // Set the compute unit limit and add it to the transaction
       const unitPriceIX = web3.ComputeBudgetProgram.setComputeUnitPrice({
         microLamports: priorityFeeEstimate ?? computeUnitPrice,
       });
 
+      console.log("[sevices::send::processBatch]: Insert the unit price instruction at the second position in the instructions array" );
       // Insert the unit price instruction at the second position in the instructions array
       instructions.splice(1, 0, unitPriceIX);
 
@@ -243,6 +259,7 @@ async function processBatch(
     } catch (error) {
       if (error instanceof SendTransactionError) {
         if (error.logs?.includes("Program log: Error: insufficient funds") || error.message.includes("insufficient funds")) {
+          console.log("[sevices::send::processBatch]: Program log: Error: insufficient funds" );
           logger.error(AirdropErrorMessage.airdropInsufficientFunds);
           throw new AirdropError(AirdropErrorMessage.airdropInsufficientFunds, AirdropErrorCode.airdropInsufficientFunds);
         }
@@ -261,10 +278,12 @@ async function createInstructions(
   mintAddress: web3.PublicKey,
   sourceTokenAccount: splToken.Account,
   addresses: web3.PublicKey[],
-  amount: bigint,
+  amount: string,
   tokenProgramId: web3.PublicKey,
   outputStateTree: web3.PublicKey
 ): Promise<web3.TransactionInstruction[]> {
+  console.log("[sevices::send::createInstructions]");
+
   if (addresses.length === 0) {
     throw new AirdropError(
       AirdropErrorMessage.airdropNoAddresses,
@@ -288,11 +307,43 @@ async function createInstructions(
 
   instructions.push(unitLimitIX);
 
+
   // Create batches of 5 addresses per instruction to not go over the maximum cross-program invocation instruction size
+  console.log("[sevices::send::createInstructions]: Create batches of 5 addresses per instruction" );
   const batches = Math.ceil(addresses.length / maxAddressesPerInstruction);
+  console.log("[sevices::send::createInstructions]: addresses.length           : ", addresses.length );
+  console.log("[sevices::send::createInstructions]: maxAddressesPerInstruction : ", maxAddressesPerInstruction );
+  console.log("[sevices::send::createInstructions]: const batches              : ", batches );
+
+
+  ///// This was added by me. Not sure if it is needed any more
+  // amount.map((element) => Number(element));
+  // const newAmount: Number [] = Number(amount);
+  // const newAmount: Number [] = amount.map((element) => Number(element));
+
+  // const newAmount: Number [] = amount.map((element) => Number(element));
+  // const newAmount: string [] = amount.split(",");
+  const newAmount: string [] = JSON.parse(amount);
+
+
+  ///// This was added by me. 
+  console.log("[sevices::send::createInstructions]: const newAmount       : ", newAmount );
+  console.log("[sevices::send::createInstructions]: const newAmount[0]    : ", newAmount[0] );
+  console.log("[sevices::send::createInstructions]: const newAmount[0][0] : ", newAmount[0][0] );
+  console.log("[sevices::send::createInstructions]: const newAmount[1]    : ", newAmount[1] );
+  // const newAmount = amount;
 
   for (let i = 0; i < batches; i++) {
+    console.log("[sevices::send::createInstructions]: let i                : ", i );
     const batch = addresses.slice(i * maxAddressesPerInstruction, (i + 1) * maxAddressesPerInstruction);
+    console.log("[sevices::send::createInstructions]: const batch          : ", batch );
+    console.log("[sevices::send::createInstructions::batchedAmount::  i * maxAddressesPerInstruction       ]: ", i * maxAddressesPerInstruction);
+    console.log("[sevices::send::createInstructions::batchedAmount::  (i + 1) * maxAddressesPerInstruction ]: ", (i + 1) * maxAddressesPerInstruction);
+    const batchedAmount: string[]  = newAmount.slice(i * maxAddressesPerInstruction, (i + 1) * maxAddressesPerInstruction);
+    console.log("[sevices::send::createInstructions]: const batchedAmount  : ", batchedAmount );
+
+    
+
 
     // Compress tokens for each airdrop address and add it to the transaction
     const compressIx = await CompressedTokenProgram.compress({
@@ -300,12 +351,16 @@ async function createInstructions(
       owner: keypair.publicKey, // owner of the *uncompressed* token account.
       source: sourceTokenAccount.address, // source (associated) token account address.
       toAddress: batch, // address to send the compressed tokens to.
-      amount: batch.map(() => Number(amount)), // amount of tokens to compress.
+      // amount: batch.map(() => Number(amount)), // amount of tokens to compress.
+      // amount: amount.map(batchedAmount),
+      // amount: amount.map((batchedAmount)   => Number(batchedAmount) ),
+      amount: batchedAmount.map((batchedAmount)   => Number(batchedAmount )),
       mint: mintAddress, // Mint address of the token to compress.
       tokenProgramId: tokenProgramId,
       outputStateTree: outputStateTree
     });
     instructions.push(compressIx);
+    console.log("[sevices::send::createInstructions]: compressIx  : ", compressIx );
   }
 
   return instructions;

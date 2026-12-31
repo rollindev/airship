@@ -19,7 +19,8 @@ import {
 } from "./utils/airdropError";
 
 import { init } from "./services/init";
-import { create } from "./services/create";
+import { create, createVA } from "./services/create";
+// import { createVA } from "./services/createVA";
 import { exist } from "./services/exist";
 import { send } from "./services/send";
 import { poll } from "./services/poll";
@@ -37,6 +38,7 @@ import { getPriorityFeeEstimate } from "./services/getPriorityFeeEstimate";
 export {
   init,
   create,
+  createVA,
   exist,
   send,
   poll,
